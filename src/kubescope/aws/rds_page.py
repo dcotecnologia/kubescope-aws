@@ -34,7 +34,7 @@ class RdsPage:
         components = self.components
         self.widget = components.widget(shown=self.shown)
         self.instances: list[RdsInstance] | None = None
-        self._sort: tuple[int, bool] | None = None  # the header clicked
+        self._sort: tuple[int, bool] | None = (0, False)  # the first column
         self.loaded_context = ""
         self.region = components.filter_select()
         self.region.setToolTip(translate("RdsPage", "Region"))
