@@ -459,14 +459,14 @@ def test_a_click_on_a_header_sorts_the_instances_and_a_second_one_reverses_them(
     page,
 ) -> None:
     page.shown()
-    assert rows(page) == ["billing", "orders"]
-
-    page.sorter.clicked(0)
-    assert rows(page) == ["billing", "orders"]
-    assert page.table.horizontalHeader().sortIndicatorSection() == 0
+    assert rows(page) == ["billing", "orders"]  # it starts ordered by the first column
 
     page.sorter.clicked(0)
     assert rows(page) == ["orders", "billing"]
+    assert page.table.horizontalHeader().sortIndicatorSection() == 0
+
+    page.sorter.clicked(0)
+    assert rows(page) == ["billing", "orders"]
 
     page.sorter.clicked(5)  # the storage, a number
     assert page.table.horizontalHeader().sortIndicatorOrder() is not None
