@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-30
+
+### Changed
+
+- The rows come ordered by the first column, as every table of the app does now by @danilogco
+- The tests run in parallel with at most 3 workers (`pytest-xdist`, `-n 3`) and show their progress with `pytest-sugar`, both added to the `dev` dependencies by @danilogco
+
 ## [1.3.0] - 2026-11-25
 
 ### Changed
@@ -46,7 +53,8 @@ All notable changes to this project will be documented in this file. The format 
 
 - The RDS instances of the AWS account of the selected cluster, in any region, with search, details, logs and the port forward through Systems Manager, as an extension written against the KubeScope SDK only by @danilogco
 
-[Unreleased]: https://github.com/dcotecnologia/kubescope-aws/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/dcotecnologia/kubescope-aws/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/dcotecnologia/kubescope-aws/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/dcotecnologia/kubescope-aws/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/dcotecnologia/kubescope-aws/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/dcotecnologia/kubescope-aws/compare/v1.0.2...v1.1.0
