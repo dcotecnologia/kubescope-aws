@@ -2,17 +2,78 @@
 //! `kubescope.aws.extension`.
 //!
 //! `activate` is what the app calls when it runs the extension. The page shows only for a
-//! context that works with AWS. The widgets of the page itself come with the window.
+//! context that works with AWS, and it is a table of the RDS instances of the account: the
+//! app draws it, reads its rows when it opens and shows the details of a row.
 
 use std::any::Any;
 use std::sync::Arc;
 
 use kubescope_sdk::context::Context;
 use kubescope_sdk::contributions::{Factory, PageSpec};
+use kubescope_sdk::ui::{TablePage, TableRow};
+
+use crate::rds;
+
+/// The columns of the table of instances.
+const COLUMNS: [&str; 8] = [
+    "IDENTIFIER",
+    "ENGINE",
+    "VERSION",
+    "SIZE",
+    "STATUS",
+    "STORAGE",
+    "MULTI-AZ",
+    "ENDPOINT",
+];
+
+fn no_context() -> String {
+    "Choose a cluster context first".to_string()
+}
+
+/// The table of the RDS instances of the account of the context in use.
+fn instances_table(context: Arc<dyn Context>) -> TablePage {
+    let reader = context.clone();
+    let opener = context;
+    TablePage {
+        columns: COLUMNS.iter().map(|name| (*name).to_string()).collect(),
+        load: Arc::new(move || {
+            let name = reader.current_context().ok_or_else(no_context)?;
+            let aws = reader.aws().map_err(|error| error.to_string())?;
+            let found = rds::instances(aws, &name, "").map_err(|error| error.to_string())?;
+            Ok(found
+                .into_iter()
+                .map(|one| TableRow {
+                    key: one.identifier.clone(),
+                    cells: vec![
+                        one.identifier,
+                        one.engine,
+                        one.version,
+                        one.size,
+                        one.status,
+                        format!("{} GiB", one.storage),
+                        if one.multi_az { "Yes" } else { "No" }.to_string(),
+                        if one.endpoint.is_empty() {
+                            String::new()
+                        } else {
+                            format!("{}:{}", one.endpoint, one.port)
+                        },
+                    ],
+                })
+                .collect())
+        }),
+        details: Some(Arc::new(move |key| {
+            let name = opener.current_context().ok_or_else(no_context)?;
+            let aws = opener.aws().map_err(|error| error.to_string())?;
+            let document = rds::details(aws, &name, key, "").map_err(|error| error.to_string())?;
+            serde_json::to_string_pretty(&document).map_err(|error| error.to_string())
+        })),
+    }
+}
 
 /// The page of the RDS instances, as the side menu lists it.
 fn rds_page(context: Arc<dyn Context>) -> PageSpec {
-    let factory: Factory = Arc::new(|_: &mut dyn Any| Box::new(()) as Box<dyn Any>);
+    let table = instances_table(context.clone());
+    let factory: Factory = Arc::new(move |_: &mut dyn Any| Box::new(table.clone()) as Box<dyn Any>);
     PageSpec {
         section: "AWS".into(),
         group: "RDS".into(),
@@ -64,5 +125,19 @@ mod tests {
         let context = Arc::new(ProbeContext::new("kubescope.aws", &["ui.page"]));
         let page = rds_page(context);
         assert!(!(page.visible.unwrap())());
+    }
+
+    #[test]
+    fn the_page_is_a_table_that_asks_for_a_context() {
+        let context = Arc::new(ProbeContext::new("kubescope.aws", &["aws.read"]));
+        let page = rds_page(context);
+        let mut parent = ();
+        let made = (page.factory)(&mut parent);
+        let table = made.downcast::<TablePage>().unwrap();
+        assert_eq!(table.columns.len(), COLUMNS.len());
+        assert_eq!(
+            (table.load)().unwrap_err(),
+            "Choose a cluster context first"
+        );
     }
 }
