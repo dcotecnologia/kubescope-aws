@@ -15,14 +15,8 @@ use kubescope_sdk::ui::{TablePage, TableRow};
 use crate::rds;
 
 /// The columns of the table of instances.
-const COLUMNS: [&str; 8] = [
-    "IDENTIFIER",
-    "ENGINE",
-    "VERSION",
-    "SIZE",
-    "STATUS",
-    "STORAGE",
-    "MULTI-AZ",
+const COLUMNS: [&str; 10] = [
+    "NAME", "ENGINE", "VERSION", "CLASS", "STATUS", "STORAGE", "MULTI-AZ", "REGION", "ACCOUNT",
     "ENDPOINT",
 ];
 
@@ -33,13 +27,24 @@ fn no_context() -> String {
 /// The table of the RDS instances of the account of the context in use.
 fn instances_table(context: Arc<dyn Context>) -> TablePage {
     let reader = context.clone();
+    let first = context.clone();
     let opener = context;
     TablePage {
         columns: COLUMNS.iter().map(|name| (*name).to_string()).collect(),
-        load: Arc::new(move || {
+        regions: first.aws().map(|aws| aws.regions()).unwrap_or_default(),
+        first_region: Some(Arc::new(move || {
+            let aws = first.aws().ok();
+            let name = first.current_context();
+            aws.zip(name)
+                .and_then(|(aws, name)| aws.scope(&name).ok())
+                .map(|scope| scope.region)
+                .unwrap_or_default()
+        })),
+        widths: vec![300, 100, 80, 120, 100, 90, 90, 100, 150],
+        load: Arc::new(move |region| {
             let name = reader.current_context().ok_or_else(no_context)?;
             let aws = reader.aws().map_err(|error| error.to_string())?;
-            let found = rds::instances(aws, &name, "").map_err(|error| error.to_string())?;
+            let found = rds::instances(aws, &name, region).map_err(|error| error.to_string())?;
             Ok(found
                 .into_iter()
                 .map(|one| TableRow {
@@ -52,6 +57,8 @@ fn instances_table(context: Arc<dyn Context>) -> TablePage {
                         one.status,
                         format!("{} GiB", one.storage),
                         if one.multi_az { "Yes" } else { "No" }.to_string(),
+                        one.region,
+                        one.account,
                         if one.endpoint.is_empty() {
                             String::new()
                         } else {
@@ -61,10 +68,10 @@ fn instances_table(context: Arc<dyn Context>) -> TablePage {
                 })
                 .collect())
         }),
-        details: Some(Arc::new(move |key| {
+        details: Some(Arc::new(move |key, region| {
             let name = opener.current_context().ok_or_else(no_context)?;
             let aws = opener.aws().map_err(|error| error.to_string())?;
-            let document = rds::details(aws, &name, key, "").map_err(|error| error.to_string())?;
+            let document = rds::details(aws, &name, key, region).map_err(|error| error.to_string())?;
             serde_json::to_string_pretty(&document).map_err(|error| error.to_string())
         })),
     }
@@ -136,7 +143,7 @@ mod tests {
         let table = made.downcast::<TablePage>().unwrap();
         assert_eq!(table.columns.len(), COLUMNS.len());
         assert_eq!(
-            (table.load)().unwrap_err(),
+            (table.load)("").unwrap_err(),
             "Choose a cluster context first"
         );
     }
