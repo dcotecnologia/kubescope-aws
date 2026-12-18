@@ -79,13 +79,16 @@ fn instances_table(context: Arc<dyn Context>) -> TablePage {
 
 /// The page of the RDS instances, as the side menu lists it.
 fn rds_page(context: Arc<dyn Context>) -> PageSpec {
-    let table = instances_table(context.clone());
-    let factory: Factory = Arc::new(move |_: &mut dyn Any| Box::new(table.clone()) as Box<dyn Any>);
+    let for_factory = instances_table(context.clone());
+    let factory: Factory =
+        Arc::new(move |_: &mut dyn Any| Box::new(for_factory.clone()) as Box<dyn Any>);
+    let maker = context.clone();
     PageSpec {
         section: "AWS".into(),
         group: "RDS".into(),
         title: "Instances".into(),
         factory,
+        table: Some(Arc::new(move || instances_table(maker.clone()))),
         subtitle: "Databases of the AWS account of the selected context".into(),
         visible: Some(Arc::new(move || {
             context
