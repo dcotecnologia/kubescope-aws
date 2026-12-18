@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use kubescope_sdk::context::Context;
 use kubescope_sdk::contributions::{Factory, PageSpec};
-use kubescope_sdk::ui::{TablePage, TableRow};
+use kubescope_sdk::ui::{RowAction, TablePage, TableRow};
 
 use crate::rds;
 
@@ -28,6 +28,7 @@ fn no_context() -> String {
 fn instances_table(context: Arc<dyn Context>) -> TablePage {
     let reader = context.clone();
     let first = context.clone();
+    let acting = context.clone();
     let opener = context;
     TablePage {
         columns: COLUMNS.iter().map(|name| (*name).to_string()).collect(),
@@ -68,10 +69,33 @@ fn instances_table(context: Arc<dyn Context>) -> TablePage {
                 })
                 .collect())
         }),
+        actions: vec![RowAction {
+            id: "logs".into(),
+            label: "Logs".into(),
+        }],
+        act: Some(Arc::new(move |action, key, region| {
+            let name = acting.current_context().ok_or_else(no_context)?;
+            let aws = acting.aws().map_err(|error| error.to_string())?;
+            match action {
+                "logs" => {
+                    // the log file written last, as the original offers it first
+                    let files =
+                        rds::log_files(aws, &name, key, region).map_err(|e| e.to_string())?;
+                    let file = files
+                        .first()
+                        .ok_or_else(|| "This instance has no log files".to_string())?;
+                    let text =
+                        rds::log(aws, &name, key, &file.name, region).map_err(|e| e.to_string())?;
+                    Ok((format!("RDS log: {key} · {}", file.name), text))
+                }
+                other => Err(format!("There is no action {other}")),
+            }
+        })),
         details: Some(Arc::new(move |key, region| {
             let name = opener.current_context().ok_or_else(no_context)?;
             let aws = opener.aws().map_err(|error| error.to_string())?;
-            let document = rds::details(aws, &name, key, region).map_err(|error| error.to_string())?;
+            let document =
+                rds::details(aws, &name, key, region).map_err(|error| error.to_string())?;
             serde_json::to_string_pretty(&document).map_err(|error| error.to_string())
         })),
     }
