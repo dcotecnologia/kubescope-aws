@@ -1,0 +1,21 @@
+[package]
+name = "kubescope-aws"
+version = "2.0.0"
+edition = "2024"
+description = "AWS Resources for Kubescope Next: the RDS databases of the account of the selected cluster, with their details and logs, and a port forward to a database through Systems Manager"
+license = "MIT"
+authors = ["DCO Tecnologia"]
+
+[lib]
+name = "kubescope_aws"
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+kubescope-sdk = { version = "2.0.0", git = "https://github.com/dcotecnologia/kubescope-sdk", branch = "feat/rust-core" }
+serde_json = { version = "1", features = ["preserve_order"] }
+shlex = "1"
+
+[dev-dependencies]

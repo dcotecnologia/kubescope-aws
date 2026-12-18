@@ -1,37 +1,46 @@
 .DEFAULT_GOAL := help
 
-UV ?= uv
-# a test file to run alone: make test FILE=tests/test_x.py
-FILE ?=
+# rustup puts cargo in ~/.cargo/bin, which only shells opened after the install
+# have on the PATH; look there when it is not on it
+CARGO ?= $(or $(shell command -v cargo),$(HOME)/.cargo/bin/cargo)
+RUST_MANIFEST := Cargo.toml
+# the nextest profile (see .config/nextest.toml); CI uses `ci`
+PROFILE ?= default
+# the share of the lines the tests must run, which `make coverage` demands, as the 100%
+# of the Python code did
+COVERAGE_MIN ?= 100
+# the tests to run alone: make test ARGS=name runs the ones whose name has it
+ARGS ?=
 
-.PHONY: help setup format lint typecheck hooks test i18n clean
+.PHONY: help setup build lint format test coverage deny clean
 
 help: ## List the available commands
 	@awk 'BEGIN { FS = ":.*##" } /^[a-zA-Z0-9_-]+:.*##/ { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
-setup: ## Install the dependencies and the pre-commit hook
-	$(UV) sync
-	$(UV) run --with pre-commit pre-commit install
+build: ## Build the library of the extension in release mode into target/
+	$(CARGO) build --manifest-path $(RUST_MANIFEST) --workspace --release
 
-format: ## Fix lint issues and format the code with ruff
-	$(UV) run ruff check --fix .
-	$(UV) run ruff format .
+setup: ## Install the tools of the checks (rustfmt, clippy, nextest, llvm-cov, deny)
+	rustup component add rustfmt clippy llvm-tools-preview
+	$(CARGO) install --locked cargo-nextest cargo-llvm-cov cargo-deny
 
-lint: ## Run every pre-commit hook on all files (ruff, pyright and the rest), as CI does
-	$(UV) run --with pre-commit pre-commit run --all-files --show-diff-on-failure
+lint: ## Check the format with rustfmt, run clippy and build the docs, with every warning an error
+	$(CARGO) fmt --manifest-path $(RUST_MANIFEST) --all --check
+	$(CARGO) clippy --manifest-path $(RUST_MANIFEST) --workspace --all-targets -- -D warnings
+	RUSTDOCFLAGS="-D warnings" $(CARGO) doc --manifest-path $(RUST_MANIFEST) --workspace --no-deps --document-private-items
 
-typecheck: ## Check the types with pyright
-	$(UV) run pyright
+format: ## Format the code with rustfmt
+	$(CARGO) fmt --manifest-path $(RUST_MANIFEST) --all
 
-hooks: ## Run every pre-commit hook on all files, as CI does
-	$(UV) run --with pre-commit pre-commit run --all-files --show-diff-on-failure
+test: ## Run the tests with nextest, each in its own process and in parallel, then the doc tests; make test ARGS=name runs only the ones with that name
+	$(CARGO) nextest run --manifest-path $(RUST_MANIFEST) --workspace --profile $(PROFILE) $(ARGS)
+	$(CARGO) test --manifest-path $(RUST_MANIFEST) --workspace --doc
 
-test: ## Run the tests with coverage; make test FILE=tests/test_x.py runs only that file, without it
-	QT_QPA_PLATFORM=offscreen $(UV) run pytest -q $(if $(FILE),--no-cov $(FILE))
+coverage: ## Run the tests with coverage and fail below COVERAGE_MIN percent of the lines (the final gate; it is slow)
+	$(CARGO) llvm-cov nextest --manifest-path $(RUST_MANIFEST) --workspace --profile $(PROFILE) --fail-under-lines $(COVERAGE_MIN)
 
-i18n: ## Add the new texts of the code to every language file, untranslated, and drop the unused ones
-	$(UV) run python tools/i18n.py
+deny: ## Check the dependencies: known vulnerabilities, licenses and where they come from
+	$(CARGO) deny --manifest-path $(RUST_MANIFEST) check
 
-clean: ## Remove the caches
-	rm -rf .pytest_cache .ruff_cache .pyright dist build *.egg-info
-	find . -name __pycache__ -type d -prune -exec rm -rf {} +
+clean: ## Remove the build artifacts
+	$(CARGO) clean --manifest-path $(RUST_MANIFEST)
